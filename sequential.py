@@ -21,12 +21,12 @@ def process_image(img_path: str, output_dir: str) -> str:
     # Process 2: Gaussian blur
     img = img.filter(ImageFilter.GaussianBlur(radius=5))
 
-    out_path = os.path.join(output_dir, "seq_" + os.path.basename(img_path))
+    out_path = os.path.join(output_dir, os.path.basename(img_path))
     img.save(out_path)
     return out_path
 
 
-def run(image_paths, output_dir="output"):
+def run(image_paths, output_dir="output/sequential"):
     os.makedirs(output_dir, exist_ok=True)
     start = time.time()
 

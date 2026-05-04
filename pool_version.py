@@ -20,12 +20,13 @@ def process_image(img_path: str) -> str:
     img = Image.open(img_path)
     img = img.convert("L")                              # Process 1: grayscale
     img = img.filter(ImageFilter.GaussianBlur(radius=5))  # Process 2: blur
-    out_path = os.path.join("output", "pool_" + os.path.basename(img_path))
+    out_path = os.path.join("output/pool", os.path.basename(img_path))
+    os.makedirs("output/pool", exist_ok=True)
     img.save(out_path)
     return out_path
 
 
-def run(image_paths, output_dir="output"):
+def run(image_paths, output_dir="output/pool"):
     os.makedirs(output_dir, exist_ok=True)
     start = time.time()
 

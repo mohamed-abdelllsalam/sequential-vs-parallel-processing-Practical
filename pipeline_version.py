@@ -52,11 +52,11 @@ def stage3_blur_save(q2: Queue, output_dir: str):
         path, data = item
         img = Image.open(io.BytesIO(data))
         img = img.filter(ImageFilter.GaussianBlur(radius=5))  # Process 2: blur
-        out_path = os.path.join(output_dir, "pipe_" + os.path.basename(path))
+        out_path = os.path.join(output_dir, os.path.basename(path))
         img.save(out_path)
 
 
-def run(image_paths, output_dir="output"):
+def run(image_paths, output_dir="output/pipeline"):
     os.makedirs(output_dir, exist_ok=True)
     start = time.time()
 

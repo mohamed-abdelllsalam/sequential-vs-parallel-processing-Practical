@@ -25,7 +25,7 @@ def _process_blocking(img_path: str, output_dir: str) -> str:
     img = Image.open(img_path)
     img = img.convert("L")                              # Process 1: grayscale
     img = img.filter(ImageFilter.GaussianBlur(radius=5))  # Process 2: blur
-    out_path = os.path.join(output_dir, "async_" + os.path.basename(img_path))
+    out_path = os.path.join(output_dir, os.path.basename(img_path))
     img.save(out_path)
     return out_path
 
@@ -47,7 +47,7 @@ async def main(image_paths, output_dir):
     await asyncio.gather(*(process_image(p, output_dir, sem) for p in image_paths))
 
 
-def run(image_paths, output_dir="output"):
+def run(image_paths, output_dir="output/async"):
     os.makedirs(output_dir, exist_ok=True)
     start = time.time()
 

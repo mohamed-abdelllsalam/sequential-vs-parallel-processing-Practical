@@ -1,11 +1,14 @@
 """
-Benchmark + Visualization
-=========================
+Main Benchmark + Visualization
+==============================
 Runs every implementation on the same 10 images, collects the elapsed times,
 and produces a comparison chart (performance_chart.png).
 
 Each implementation is run multiple times and the median is used to reduce
 noise from cold caches and OS scheduling.
+
+Usage:
+    python main.py
 """
 import os
 import sys
@@ -25,7 +28,8 @@ RUNS_PER_METHOD = 3   # repeat each method this many times, take the median
 
 def get_image_paths():
     return sorted(
-        os.path.join("images", f) for f in os.listdir("images") if f.endswith(".png")
+        os.path.join("images", f) for f in os.listdir("images") 
+        if f.lower().endswith((".png", ".jpg", ".jpeg"))
     )
 
 
