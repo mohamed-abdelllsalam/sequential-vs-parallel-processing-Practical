@@ -16,70 +16,114 @@ Reference:
 import os
 import time
 from multiprocessing import Process, Queue
-from PIL import Image, ImageFilter
-import io
+from PIL import Image, ImageFilter, ImageFile
+
+# Fix corrupted image crashes
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 
-# ----- Stage 1: load image bytes from disk and push them downstream -----
-def stage1_load(image_paths, q1: Queue):
+# ---------- Stage 1: Producer ----------
+def stage1_producer(image_paths, q1, num_stage2):
     for path in image_paths:
-        with open(path, "rb") as f:
-            data = f.read()
-        q1.put((path, data))
-    q1.put(None)  # sentinel - same pattern as the slide's `q1.put(None)`
+        q1.put(path)
+
+    # send stop signal to all stage2 workers
+    for _ in range(num_stage2):
+        q1.put(None)
 
 
-# ----- Stage 2: convert to grayscale, push downstream -----
-def stage2_grayscale(q1: Queue, q2: Queue):
+# ---------- Stage 2: Grayscale ----------
+def stage2_grayscale(q1, q2, num_stage3):
     while True:
-        item = q1.get()
-        if item is None:
-            q2.put(None)  # propagate the shutdown signal
+        path = q1.get()
+
+        if path is None:
+            # propagate stop signal to stage3
+            for _ in range(num_stage3):
+                q2.put(None)
             break
-        path, data = item
-        img = Image.open(io.BytesIO(data)).convert("L")  # Process 1: grayscale
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        q2.put((path, buf.getvalue()))
+
+        try:
+            # Do grayscale (but don't save to disk)
+            img = Image.open(path).convert("L")
+
+            # Pass original path forward (avoid sending image data)
+            # We recompute grayscale later (cheaper than disk I/O)
+            q2.put(path)
+
+        except Exception as e:
+            print(f"[Stage2 Error] {path}: {e}")
 
 
-# ----- Stage 3: blur and save to disk -----
-def stage3_blur_save(q2: Queue, output_dir: str):
+# ---------- Stage 3: Blur + Save ----------
+def stage3_blur(q2, output_dir):
     while True:
-        item = q2.get()
-        if item is None:
+        path = q2.get()
+
+        if path is None:
             break
-        path, data = item
-        img = Image.open(io.BytesIO(data))
-        img = img.filter(ImageFilter.GaussianBlur(radius=5))  # Process 2: blur
-        out_path = os.path.join(output_dir, os.path.basename(path))
-        img.save(out_path)
+
+        try:
+            # Re-open and apply BOTH operations
+            img = Image.open(path)
+            img = img.convert("L")
+            img = img.filter(ImageFilter.GaussianBlur(radius=5))
+
+            out_path = os.path.join(output_dir, os.path.basename(path))
+            img.save(out_path)
+
+        except Exception as e:
+            print(f"[Stage3 Error] {path}: {e}")
 
 
+# ---------- Runner ----------
 def run(image_paths, output_dir="output/pipeline"):
     os.makedirs(output_dir, exist_ok=True)
+
     start = time.time()
 
-    q1, q2 = Queue(), Queue()
+    # Bounded queues → prevent memory overflow
+    q1 = Queue(maxsize=50)
+    q2 = Queue(maxsize=50)
 
-    # Same pattern as the slide:
-    # p1 = Process(target=stage1, args=(q1,))
-    # p2 = Process(target=stage2, args=(q1, q2))
-    # p3 = Process(target=stage3, args=(q2,))
-    p1 = Process(target=stage1_load, args=(image_paths, q1))
-    p2 = Process(target=stage2_grayscale, args=(q1, q2))
-    p3 = Process(target=stage3_blur_save, args=(q2, output_dir))
+    # FIXED: small number of processes (VERY IMPORTANT)
+    num_stage2 = 2
+    num_stage3 = 2
 
-    p1.start(); p2.start(); p3.start()
-    p1.join();  p2.join();  p3.join()
+    # Processes
+    p1 = Process(target=stage1_producer, args=(image_paths, q1, num_stage2))
+
+    stage2_workers = [
+        Process(target=stage2_grayscale, args=(q1, q2, num_stage3))
+        for _ in range(num_stage2)
+    ]
+
+    stage3_workers = [
+        Process(target=stage3_blur, args=(q2, output_dir))
+        for _ in range(num_stage3)
+    ]
+
+    # Start
+    p1.start()
+    for p in stage2_workers + stage3_workers:
+        p.start()
+
+    # Join
+    p1.join()
+    for p in stage2_workers:
+        p.join()
+    for p in stage3_workers:
+        p.join()
 
     elapsed = time.time() - start
-    print(f"[Pipeline]   processed {len(image_paths)} images in {elapsed:.3f}s")
+    print(f"[Pipeline] processed {len(image_paths)} images in {elapsed:.3f}s")
     return elapsed
 
 
 if __name__ == "__main__":
     paths = sorted(
-        os.path.join("images", f) for f in os.listdir("images") if f.endswith(".png")
+        os.path.join("images", f)
+        for f in os.listdir("images")
+        if f.endswith(".png")
     )
     run(paths)
